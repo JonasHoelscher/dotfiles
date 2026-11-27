@@ -204,6 +204,10 @@ require("lazy").setup({
             },
         },
     },
+    {
+        "JonasHoelscher/project-term",
+        opts = {},
+    }
 })
 vim.cmd.colorscheme("habamax")
 
@@ -324,86 +328,3 @@ map("n", "<leader>bn", "<cmd>tabnew<cr>", { desc = "New tab" })
 map("n", "<leader>bc", "<cmd>tabclose<cr>", { desc = "Close tab" })
 map("n", "<leader>bo", "<cmd>tabonly<cr>", { desc = "Close other tabs" })
 map("n", "<leader>bd", "<cmd>bdelete<cr>", { desc = "Delete buffer" })
-
--- Persistent interactive terminal, one per editor instance.
-local term_buf
-local function open_term()
-    if term_buf and vim.api.nvim_buf_is_valid(term_buf) then
-        local win = vim.fn.bufwinid(term_buf)
-        if win ~= -1 then vim.api.nvim_set_current_win(win); return end
-        vim.cmd("botright 55vsplit")
-        vim.api.nvim_win_set_buf(0, term_buf)
-    else
-        vim.cmd("botright 55vnew")
-        vim.cmd.terminal()
-        term_buf = vim.api.nvim_get_current_buf()
-        vim.bo.buflisted = false
-        vim.bo.bufhidden = "hide"
-    end
-    vim.wo.number = false
-    vim.wo.relativenumber = false
-    vim.wo.signcolumn = "no"
-    vim.wo.winfixwidth = true
-end
-local function toggle_term()
-    local win = term_buf and vim.fn.bufwinid(term_buf) or -1
-    if win ~= -1 and #vim.api.nvim_tabpage_list_wins(0) > 1 then
-        vim.api.nvim_win_close(win, false)
-    else
-        open_term()
-        vim.cmd.startinsert()
-    end
-end
-on("TermClose", { callback = function(ev)
-    if ev.buf ~= term_buf then return end
-    term_buf = nil
-    vim.schedule(function()
-        if vim.api.nvim_buf_is_valid(ev.buf) then vim.api.nvim_buf_delete(ev.buf, { force = true }) end
-    end)
-end })
-map("n", "<leader>t", toggle_term, { desc = "Toggle terminal" })
-map("t", "<C-t>", toggle_term, { desc = "Toggle terminal" })
-map("t", "<Esc>", [[<C-\><C-n>]])
-for _, dir in ipairs({ "h", "j", "k", "l" }) do
-    map("n", "<C-" .. dir .. ">", "<C-w>" .. dir)
-    map("t", "<C-" .. dir .. ">", [[<C-\><C-n><C-w>]] .. dir)
-end
-
--- Run/build in a separate job terminal so commands cannot be sent to a busy shell.
-local function run_job(argv, cwd)
-    vim.cmd("botright 55vnew")
-    vim.bo.buflisted = false
-    vim.wo.number = false
-    vim.wo.relativenumber = false
-    vim.wo.signcolumn = "no"
-    vim.fn.jobstart(argv, { term = true, cwd = cwd })
-    vim.cmd.startinsert()
-end
-map("n", "<F5>", function()
-    local ft, file = vim.bo.filetype, vim.api.nvim_buf_get_name(0)
-    local root = vim.fs.root(0, { "meson.build", "CMakeLists.txt", "pyproject.toml", "Makefile" }) or project_root()
-    local argv
-    if ft == "python" then
-        argv = { "python", file }
-    elseif ft == "c" or ft == "cpp" then
-        if vim.uv.fs_stat(root .. "/build/meson-info") then
-            argv = { "meson", "compile", "-C", "build" }
-        elseif vim.uv.fs_stat(root .. "/build/CMakeCache.txt") then
-            argv = { "cmake", "--build", "build", "--parallel", "8" }
-        else
-            argv = { "make", "-j8", "-C", "build" }
-        end
-    else
-        return vim.notify("F5 not configured for " .. ft, vim.log.levels.WARN)
-    end
-    vim.cmd.write()
-    run_job(argv, root)
-end, { desc = "Run or build" })
-map("n", "<F6>", function()
-    local root = vim.fs.root(0, "local_run.sh") or project_root()
-    if vim.fn.filereadable(root .. "/local_run.sh") ~= 1 then
-        return vim.notify("No local_run.sh found", vim.log.levels.WARN)
-    end
-    vim.cmd.write()
-    run_job({ "bash", "local_run.sh" }, root)
-end, { desc = "Run local_run.sh" })
