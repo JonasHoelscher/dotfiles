@@ -1,633 +1,409 @@
+-- Minimal Neovim configuration (0.11.3+; 0.12 recommended).
 vim.g.mapleader = " "
+vim.g.maplocalleader = " "
+local opt, map, autocmd = vim.opt, vim.keymap.set, vim.api.nvim_create_autocmd
+local group = vim.api.nvim_create_augroup("UserConfig", { clear = true })
+local function on(event, opts)
+    opts.group = group
+    autocmd(event, opts)
+end
 
--- basics
-vim.o.number = true
-vim.o.relativenumber = true
-vim.opt.list = true
-vim.opt.ignorecase = true
-vim.opt.scrolloff = 2
-vim.opt.fileformat = "unix"
-vim.opt.undofile = true
-vim.opt.laststatus = 2
-vim.opt.splitkeep = "screen"
-vim.opt.termguicolors = true
-vim.opt.signcolumn = "yes" -- Remove jumping of signcolumnn
-vim.cmd([[
-    filetype plugin indent on
-    syntax enable
-]])
+-- Editor
+opt.number = true
+opt.relativenumber = true
+opt.list = true
+opt.listchars = { tab = "» ", trail = "·", nbsp = "␣" }
+opt.ignorecase = true
+opt.smartcase = true
+opt.scrolloff = 2
+opt.undofile = true
+opt.splitkeep = "screen"
+opt.signcolumn = "yes"
+opt.expandtab = true
+opt.tabstop = 4
+opt.shiftwidth = 4
+opt.softtabstop = -1
+opt.spelllang = { "en" }
+opt.completeopt = { "menu", "menuone", "noselect" }
+opt.pumheight = 8
 
--- clipboard
-vim.o.clipboard = "unnamedplus"
-if vim.env.SSH_CONNECTION then
-    vim.opt.clipboard = ""
+-- Local desktop provider; OSC52 to the client terminal over SSH.
+-- Local tmux also uses OSC52 if no desktop clipboard is available.
+if vim.env.SSH_CONNECTION or vim.env.SSH_TTY or
+    (vim.env.TMUX and not (vim.env.DISPLAY or vim.env.WAYLAND_DISPLAY)) then
     vim.g.clipboard = "osc52"
+end
+opt.clipboard = "unnamedplus"
 
-    vim.keymap.set({ "n", "v" }, "<leader>y", '"+y', { desc = "SSH: Yank to lokal pc clipboard" })
-    vim.keymap.set("n", "<leader>Y", '"+Y', { desc = "SSH: Yank to lokal pc clipboard" })
+-- Shared project root for navigation and build commands.
+local function project_root()
+    return vim.fs.root(0, ".git")
+        or vim.fs.root(0, { "local_run.sh", "meson.build", "CMakeLists.txt", "Cargo.toml", "pyproject.toml" })
+        or vim.fn.getcwd()
 end
 
--- highlight trailing whitespace
-vim.cmd([[highlight ExtraWhitespace ctermbg=red guibg=red]])
-vim.cmd([[match ExtraWhitespace /\s\+$/]])
-
--- indentations
-vim.opt.expandtab = true
-vim.opt.tabstop = 4
-vim.opt.shiftwidth = 4
-vim.opt.softtabstop = 4
-vim.opt.smartindent = false
--- vim.opt.indentexpr  = "nvim_treesitter#indent()"
-
--- don't auto-continue comment leader on <Enter>/o/O in insert & normal mode
-vim.api.nvim_create_autocmd("FileType", {
-    desc = "Disable automatic comment continuation",
-    pattern = "*",
-    callback = function()
-        vim.opt_local.formatoptions:remove({ "c", "r", "o" })
-    end,
-})
-
--- bootstrap plugin manager
-local lazypath = vim.fn.stdpath("data").."/lazy/lazy.nvim"
-if not vim.loop.fs_stat(lazypath) then
-    vim.fn.system({
-        "git","clone","https://github.com/folke/lazy.nvim.git",lazypath
-    })
+-- File pickers open in tabs; symbol and command pickers keep their normal behavior.
+local function files(picker)
+    return function()
+        local actions = require("telescope.actions")
+        require("telescope.builtin")[picker]({
+            cwd = project_root(),
+            attach_mappings = function()
+                actions.select_default:replace(actions.select_tab_drop)
+                return true
+            end,
+        })
+    end
 end
-vim.opt.rtp:prepend(lazypath)
 
+-- Simple tabline
+function _G.SimpleTabline()
+    local tabs = {}
+
+    for i, tab in ipairs(vim.api.nvim_list_tabpages()) do
+        local win = vim.api.nvim_tabpage_get_win(tab)
+        local buf = vim.api.nvim_win_get_buf(win)
+        local name = vim.fn.fnamemodify(
+            vim.api.nvim_buf_get_name(buf), ":t"
+        )
+
+        if name == "" then name = "[No Name]" end
+
+        local hl = tab == vim.api.nvim_get_current_tabpage()
+            and "%#TabLineSel#" or "%#TabLine#"
+
+        local modified = vim.bo[buf].modified and " + " or " "
+
+        tabs[#tabs + 1] = hl .. "%" .. i .. "T "
+            .. name:gsub("%%", "%%%%") .. modified
+    end
+
+    return table.concat(tabs) .. "%#TabLineFill#%T"
+end
+opt.showtabline = 1
+opt.tabline = "%!v:lua.SimpleTabline()"
+
+-- Plugins
+local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
+if not vim.uv.fs_stat(lazypath) then
+    local output = vim.fn.system({ "git", "clone", "--filter=blob:none",
+        "--branch=stable", "https://github.com/folke/lazy.nvim.git", lazypath })
+    if vim.v.shell_error ~= 0 then error(output) end
+end
+opt.rtp:prepend(lazypath)
+local modern_ts = vim.fn.has("nvim-0.12") == 1
+local parsers = { "c", "cpp", "lua", "python", "rust", "markdown", "markdown_inline", "rst", "bibtex" }
 require("lazy").setup({
-    -- colorscheme
-    {
-      "rebelot/kanagawa.nvim",
-      config = function()
-        vim.cmd("colorscheme kanagawa-dragon")
-      end
-    },
-    -- status bar
-    {
-        'nvim-lualine/lualine.nvim',
-        dependencies = { 'nvim-tree/nvim-web-devicons' },
-        config = function()
-            require("lualine").setup({
-                options = { theme = 'codedark' },
-            })
-        end
-    },
-    -- better quickfix
-    {
-        "kevinhwang91/nvim-bqf"
-    },
-    -- file tree
-    {
-        "nvim-tree/nvim-tree.lua",
-        dependencies = {
-            "nvim-tree/nvim-web-devicons",
-        },
-        config = function()
-            require("nvim-tree").setup({
-                renderer = {
-                    icons = {
-                        show = {
-                            file = true,
-                            folder = true,
-                            folder_arrow = true,
-                            git = true,
-                        },
-                    },
-                },
-            })
-            vim.keymap.set("n", "<leader>e", "<cmd>NvimTreeToggle<CR>", { desc = "Toggle Filetree" })
-        end
-    },
-
-    -- fuzzy finder
+    { "neovim/nvim-lspconfig" },
+    { "kevinhwang91/nvim-bqf", ft = "qf" },
     {
         "nvim-telescope/telescope.nvim",
-        dependencies = {"nvim-lua/plenary.nvim"},
-        config = function()
-            local t = require("telescope.builtin")
-            vim.keymap.set("n", "<leader>sf", t.find_files, { desc = "Search files" })
-            vim.keymap.set("n", "<leader>sg", t.live_grep, { desc = "Seach file content" })
-            vim.keymap.set("n", "<leader><leader>", t.buffers, { desc = "Search buffers" })
-            vim.keymap.set("n", "<leader>ss", t.lsp_document_symbols, { desc = "Search symbols in file" })
-            vim.keymap.set("n", "<leader>sS", t.lsp_dynamic_workspace_symbols, { desc = "Search symbols in project" })
-            vim.keymap.set("n", "<leader>sk", t.keymaps, { desc = "Search keymaps" })
-            vim.keymap.set("n", "<leader>sc", t.commands, { desc = "Search commands" })
-        end
+        main = "telescope",
+        opts = { defaults = {
+            layout_strategy = "horizontal",
+            layout_config = {
+                width = 0.90,
+                height = 0.80,
+                preview_width = 0.55,
+            },
+            sorting_strategy = "ascending",
+            path_display = { "truncate" },
+            prompt_prefix = "> ",
+            selection_caret = "> ",
+        } },
+        dependencies = { "nvim-lua/plenary.nvim" },
+        keys = {
+            { "<leader>sf", files("find_files"), desc = "Project files" },
+            { "<leader>sg", files("live_grep"), desc = "Project content" },
+            { "<leader><leader>", files("find_files"), desc = "Project files" },
+            { "<leader>ss", "<cmd>Telescope lsp_document_symbols<cr>", desc = "Symbols" },
+            { "<leader>sS", "<cmd>Telescope lsp_dynamic_workspace_symbols<cr>", desc = "Workspace symbols" },
+            { "<leader>sk", "<cmd>Telescope keymaps<cr>", desc = "Keymaps" },
+            { "<leader>sc", "<cmd>Telescope commands<cr>", desc = "Commands" },
+            { "<leader>sh", "<cmd>Telescope help_tags<cr>", desc = "Help" },
+            { "<leader>/", "<cmd>Telescope current_buffer_fuzzy_find<cr>", desc = "Search buffer" },
+            { "<leader>sr", files("oldfiles"), desc = "Recent files" },
+            { "<leader>sG", files("git_files"), desc = "Git files" },
+            { "<leader>sb", "<cmd>Telescope buffers<cr>", desc = "Buffers" },
+            { "<leader>sd", "<cmd>Telescope lsp_definitions<cr>", desc = "Definitions" },
+            { "<leader>sR", "<cmd>Telescope lsp_references<cr>", desc = "References" },
+            { "<leader>si", "<cmd>Telescope lsp_implementations<cr>", desc = "Implementations" },
+        },
     },
-
-    -- keybind helper
+    {
+        "nvim-treesitter/nvim-treesitter",
+        branch = modern_ts and "main" or "master",
+        lazy = false,
+        build = ":TSUpdate",
+        config = function()
+            if modern_ts then
+                require("nvim-treesitter").install(parsers)
+            else
+                require("nvim-treesitter.configs").setup({ ensure_installed = parsers })
+            end
+        end,
+    },
+    {
+        "lervag/vimtex",
+        lazy = false,
+        init = function()
+            vim.g.vimtex_view_method = "zathura"
+        end,
+    },
+    { "barreiroleo/ltex_extra.nvim", lazy = true },
     {
         "folke/which-key.nvim",
         event = "VimEnter",
         opts = {
             preset = "helix",
-            icon = {
-                mappings = true
-            },
+            icons = { mappings = false, rules = false },
             spec = {
-                { "<leader>s", group = "[S]earch" },
-                { "<leader>d", group = "[D]ocument" },
-                { "<leader>l", group = "[L] Vimtex" }
-            }
+                { "<leader>s", group = "Search" },
+                { "<leader>d", group = "Document / diagnostics" },
+                { "<leader>b", group = "Tabs / buffers" },
+                { "<leader>l", group = "LaTeX" },
+            },
         },
         keys = {
-            {
-                "<leader>?",
-                function()
-                    require("which-key").show({ global = false })
-                end,
-                desc = "Buffer Local Keymaps (which-key)",
-            },
+            { "<leader>?", function() require("which-key").show({ global = false }) end,
+                desc = "Buffer-local keymaps" },
         },
     },
-
-    -- treesitter
     {
-        "nvim-treesitter/nvim-treesitter",
-        lazy = false,
-        build = ":TSUpdate",
-        config = function()
-            require("nvim-treesitter").setup()
-        end,
-    },
-
-    -- LaTeX vim plugin
-    {
-        "lervag/vimtex",
-        lazy = false,
-        -- tag = "v2.15", -- uncomment to pin to a specific release
-        init = function()
-            -- VimTeX configuration goes here, e.g.
-            vim.g.vimtex_view_method = "zathura"
-            vim.g.vimtex_view_general_options = "--unique file:@pdf\\#src:@line@tex"
-            vim.g.vimtex_compiler_latexmk = {
-                executable = "latexmk",
-                options = { "-lualatex", "-pdf", "-shell-escape", "-synctex=1", "-interaction=nonstopmode" },
-            }
-        end,
-    },
-
-    {
-        "barreiroleo/ltex_extra.nvim",
-        dependencies = { "neovim/nvim-lspconfig" },
-
+        "nvim-neo-tree/neo-tree.nvim",
+        branch = "v3.x",
+        main = "neo-tree",
+        dependencies = { "nvim-lua/plenary.nvim", "MunifTanjim/nui.nvim" },
+        cmd = "Neotree",
+        keys = {
+            { "<leader>e", function()
+                require("neo-tree.command").execute({
+                    source = "filesystem", position = "float", toggle = true,
+                    dir = project_root(), reveal = true,
+                })
+            end, desc = "Project tree" },
+        },
         opts = {
-            load_langs = { "de-DE", "en-US" },
-            init_check = true,
-            -- save to config/ltex dir
-            path = vim.fn.expand("~/.config/ltex"),
+            close_if_last_window = true,
+            popup_border_style = "rounded",
+            enable_git_status = true,
+            enable_diagnostics = false,
+            default_component_configs = {
+                icon = { folder_closed = "+", folder_open = "-", folder_empty = "-", default = " " },
+                git_status = { symbols = { added = "+", modified = "~", deleted = "-", renamed = "r",
+                    untracked = "?", ignored = "i", unstaged = "!", staged = "+", conflict = "!" } },
+            },
+            window = {
+                position = "float",
+                mappings = { ["<cr>"] = "open_tab_drop", ["o"] = "open", ["t"] = "open_tabnew" },
+            },
+            filesystem = {
+                bind_to_cwd = false,
+                hijack_netrw_behavior = "disabled",
+                follow_current_file = { enabled = true },
+            },
         },
-
-        config = function(_, opts)
-            -- Ltex LSP
-            vim.lsp.config("ltex_plus", {
-                on_attach = function()
-                    require("ltex_extra").setup(opts)
-                end,
-
-                settings = {
-                    ltex = {
-                        checkFrequency = "save",
-                        enabled = { "markdown", "plaintex", "rst", "tex", "latex" },
-                        language = "en-US",
-                    },
-                },
-            })
-        end,
     },
-
-    {
-        "rcarriga/nvim-notify"
-    },
-    {
-        'windwp/nvim-autopairs',
-        event = "InsertEnter",
-        config = true
-        -- use opts = {} for passing setup options
-        -- this is equivalent to setup({}) function
-    }
 })
+vim.cmd.colorscheme("habamax")
 
--- use native lsp
-vim.lsp.config("lua_ls", {
-    cmd = { "lua-language-server" },
-    filetypes = { "lua" },
-    root_markers = { ".git" },
-})
-vim.lsp.enable("lua_ls")
-
-vim.lsp.enable("ruff")
-vim.lsp.enable("pyright")
-
-vim.lsp.config("clangd", {
-    filetypes = { "cpp", "c", "hpp", "h"},
-    cmd = { "clangd", "--clang-tidy" },
-    root_markers = { ".git", "CMakeLists.txt" }
-})
-vim.lsp.enable("clangd")
-
-vim.lsp.config("ltex_plus", {
-    filetypes = { "tex", "typst", "markdown", "restructuredtext" },
-    root_markers = { ".git" },
-    settings = {
-        ltex = {
-            checkFrequency = "save",
-            language = "en-US"
-        }
-    }
-})
-vim.lsp.enable("ltex_plus")
-
+-- LSP: use upstream server defaults and native mappings (gra, grr, grn, K, etc.).
+vim.lsp.config("clangd", { cmd = { "clangd", "--clang-tidy" } })
 vim.lsp.config("rust_analyzer", {
-    settings = {
-        ["rust-analyzer"] = {
-            check = {
-                command = "clippy",
-            },
-            imports = {
-                granularity = {
-                    group = "module",
-                },
-                prefix = "self",
-            },
-            cargo = {
-                buildScripts = {
-                    enable = true,
-                },
-            },
-            procMacro = {
-                enable = true
-            },
-        },
-    },
+    settings = { ["rust-analyzer"] = { check = { command = "clippy" },
+        imports = { granularity = { group = "module" }, prefix = "self" } } },
 })
-vim.lsp.enable("rust_analyzer")
-
-vim.api.nvim_create_autocmd("LspAttach",{
-    callback = function(ev)
-        local opts = {buffer = ev.buf}
-
-        vim.keymap.set("n", "gd", vim.lsp.buf.definition,opts, { desc = "Goto Definition" })
-        vim.keymap.set("n", "gr", vim.lsp.buf.references,opts, { desc = "Goto Reference" })
-        vim.keymap.set("n", "K", vim.lsp.buf.hover,opts, { desc = "Show Definition" })
-        vim.keymap.set("n", "ca", vim.lsp.buf.code_action,opts, { desc = "Code Actions" })
-        vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, { desc = "Rename" })
-
-        local client = vim.lsp.get_client_by_id(ev.data.client_id)
-        if client and client.server_capabilities.documentFormattingProvider then
-            vim.bo[ev.buf].formatexpr = "v:lua.vim.lsp.formatexpr()"
-        end
-    end
-})
-
--- window naviagation
-vim.keymap.set("n", "<C-h>", "<C-w>h")
-vim.keymap.set("n", "<C-j>", "<C-w>j")
-vim.keymap.set("n", "<C-k>", "<C-w>k")
-vim.keymap.set("n", "<C-l>", "<C-w>l")
-
--- additional keymaps
-vim.keymap.set("n", "<leader>/", require("telescope.builtin").current_buffer_fuzzy_find, { desc = "Search current file" })
-vim.keymap.set("n", "<leader>sh", require("telescope.builtin").help_tags, { desc= "Seach help" })
-
--- configure terminal --
--- state variables
-local term_buf = nil
-local term_win = nil
-
-local function toggle_term()
-        -- if window is open close it
-        if term_win and vim.api.nvim_win_is_valid(term_win) then
-                vim.api.nvim_win_close(term_win, true)
-                term_win = nil
-                return
-        end
-
-        -- if buffer exists open in new split
-        if term_buf and vim.api.nvim_buf_is_valid(term_buf) then
-                vim.cmd("vertical botright split")
-                term_win = vim.api.nvim_get_current_win()
-                vim.api.nvim_set_current_buf(term_buf)
-        else
-                -- if no buffer exists create it
-                vim.cmd("vertical botright vnew | terminal")
-                term_win = vim.api.nvim_get_current_win()
-                term_buf = vim.api.nvim_get_current_buf()
-
-                -- remove terminal from buffer list
-                vim.bo[term_buf].buflisted = false
-        end
-
-        -- settings for terminal window
-        vim.cmd("vertical resize 55")
-        vim.wo[term_win].number = false
-        vim.wo[term_win].relativenumber = false
-        vim.wo[term_win].signcolumn = "no"
-        vim.wo[term_win].winfixwidth = true
-        vim.cmd("startinsert")
-end
-
--- terminal keymaps
-vim.keymap.set("n", "<leader>t", toggle_term, { desc = "Toggle Terminal" })
-vim.keymap.set("t", "<C-t>", toggle_term, { desc = "Toggle Terminal" })
-vim.keymap.set("t", "<ESC>", [[<C-\><C-n>]])
-vim.keymap.set("t", "<C-h>", [[<C-\><C-n><C-w>h]])
-vim.keymap.set("t", "<C-j>", [[<C-\><C-n><C-w>j]])
-vim.keymap.set("t", "<C-k>", [[<C-\><C-n><C-w>k]])
-vim.keymap.set("t", "<C-l>", [[<C-\><C-n><C-w>l]])
-
--- Close when typing exit
-vim.api.nvim_create_autocmd("TermClose", {
-        callback = function()
-                if term_win and vim.api.nvim_win_is_valid(term_win) then
-                        vim.api.nvim_win_close(term_win, true)
-                        term_win = nil
-                end
-                term_buf = nil
-        end
-})
-
--- only format on save when .clang-format is found
-vim.api.nvim_create_autocmd("BufWritePre", {
-    pattern = { "*.cpp", "*.h", "*.c", "*.hpp" },
-    callback = function(args)
-        -- Look out for local .clang-format in current directory
-        local clang_format_found = vim.fs.find(".clang-format", {
-            path = vim.api.nvim_buf_get_name(args.buf),
-            upward = true
-        })[1]
-
-        -- Format on save when file exists
-        if clang_format_found then
-            vim.lsp.buf.format({ bufnr = args.buf, async = false })
-        end
-    end,
-})
-
--- only format on save when ruff.toml is found
-vim.api.nvim_create_autocmd("BufWritePre", {
-    pattern = { "*.py" },
-    callback = function(args)
-        -- Look out for local .ruff.toml in current directory
-        local ruff_toml_found = vim.fs.find("ruff.toml", {
-            path = vim.api.nvim_buf_get_name(args.buf),
-            upward = true
-        })[1]
-
-        -- Format on save when file exists
-        if ruff_toml_found then
-            vim.lsp.buf.format({ bufnr = args.buf, async = false })
-        end
-    end,
-})
-
--- more keybinds
-vim.keymap.set("i", "<C-k>", vim.lsp.buf.signature_help, { desc = "Show signature help" })
-vim.keymap.set("n", "<leader>q", vim.diagnostic.setloclist, { desc = "Show diagnostics in loclist" })
-
--- vimtex
-vim.keymap.set("n", "<leader>ll", "<cmd>VimtexCompile<cr>", { desc = "Vimtex Compile" })
-vim.keymap.set("n", "<leader>li", "<cmd>VimtexInfo<cr>", { desc = "Vimtex Info" })
-vim.keymap.set("n", "<leader>lt", "<cmd>VimtexTocOpen<cr>", { desc = "Vimtex TOC" })
-vim.keymap.set("n", "<leader>lv", "<cmd>VimtexView<cr>", { desc = "Vimtex View" })
-vim.keymap.set("n", "<leader>lc", "<cmd>VimtexClean<cr>", { desc = "Vimtex Clean" })
-
--- highlight when yanking text
-vim.api.nvim_create_autocmd("TextYankPost", {
-    desc = "Highlight when yanking (copying) text",
-    group = vim.api.nvim_create_augroup("kickstart-highlight-yank", { clear = true }),
-    callback = function()
-        vim.highlight.on_yank()
-    end,
-})
-
--- file specfics
-vim.api.nvim_create_autocmd("FileType", {
-    pattern = { "python" },
-    callback = function()
-        vim.opt_local.colorcolumn = "81"
-    end
-})
-vim.api.nvim_create_autocmd("FileType", {
-    pattern = { "c", "cpp", "rust" },
-    callback = function()
-        vim.opt_local.colorcolumn = "101"
-    end
-})
-
--- native (Vim-internal) spellcheck: only active for prose filetypes
-vim.opt.spelllang = { "en" }
-vim.api.nvim_create_autocmd("FileType", {
-    pattern = { "markdown", "tex", "gitcommit" },
-    callback = function()
-        vim.opt_local.spell = true
-    end,
-})
-
-function ToggleSpellLang()
-    local current = vim.opt.spelllang:get()[1]
-    if current == "en" then
-        vim.opt.spelllang = { "de" }
-        require("notify")("Spellcheck (native) set to German")
-    else
-        vim.opt.spelllang = { "en" }
-        require("notify")("Spellcheck (native) set to English")
-    end
-end
-
-vim.keymap.set("n", "<leader>dt", ToggleSpellLang, { desc = "Toggle native spellcheck language (en/de)" })
-
--- separate from native spellcheck: LTeX has its own per-document language.
--- ltex_extra.nvim provides no built-in switch command, so we patch the running client directly.
-local function set_ltex_language(lang)
-    local clients = vim.lsp.get_clients({ name = "ltex_plus", bufnr = 0 })
-    if #clients == 0 then
-        require("notify")("No active ltex_plus client in this buffer", "warn")
-        return
-    end
-    for _, client in ipairs(clients) do
-        client.config.settings = vim.tbl_deep_extend("force", client.config.settings or {}, {
-            ltex = { language = lang },
+vim.lsp.config("ltex_plus", {
+    on_attach = function()
+        require("ltex_extra").setup({
+            load_langs = { "de-DE", "en-US" }, init_check = true,
+            path = vim.fn.expand("~/.config/ltex"),
         })
-        client.notify("workspace/didChangeConfiguration", { settings = client.config.settings })
-    end
-    require("notify")("LTeX language set to " .. lang)
-end
-
-vim.keymap.set("n", "<leader>dl", function()
-    vim.ui.select({ "en-US", "de-DE" }, { prompt = "LTeX language:" }, function(choice)
-        if choice then set_ltex_language(choice) end
-    end)
-end, { desc = "Switch LTeX check language" })
-
--- helper function to find project root
-local function get_project_root()
-    local current_file_path = vim.api.nvim_buf_get_name(0)
-    if current_file_path == "" then
-        return vim.fn.getcwd()
-    end
-
-    local root_marker = vim.fs.find({ ".git", "local_run.sh", "pyproject.toml", ".venv", "README.md" }, {
-        upward = true,
-        stop = vim.loop.os_homedir(),
-        path = vim.fs.dirname(current_file_path)
-    })[1]
-
-    if root_marker then
-        return vim.fs.dirname(root_marker)
-    end
-    return vim.fn.getcwd()
-end
-
--- helper function to send commands to existing terminal
-local function run_command_in_term(cmd)
-    -- 1. Ensure the terminal window is open (logic adapted from your toggle_term)
-    if not (term_win and vim.api.nvim_win_is_valid(term_win)) then
-        if term_buf and vim.api.nvim_buf_is_valid(term_buf) then
-            vim.cmd("vertical botright split")
-            term_win = vim.api.nvim_get_current_win()
-            vim.api.nvim_set_current_buf(term_buf)
-        else
-            vim.cmd("vertical botright vnew | terminal")
-            term_win = vim.api.nvim_get_current_win()
-            term_buf = vim.api.nvim_get_current_buf()
-            vim.bo[term_buf].buflisted = false
+    end,
+    settings = { ltex = { checkFrequency = "save", language = "en-US" } },
+})
+on("LspAttach", {
+    callback = function(ev)
+        local client = vim.lsp.get_client_by_id(ev.data.client_id)
+        if not client then return end
+        if client:supports_method("textDocument/definition") then
+            map("n", "gd", vim.lsp.buf.definition, { buffer = ev.buf, desc = "Definition" })
         end
-
-        vim.cmd("vertical resize 55")
-        vim.wo[term_win].number = false
-        vim.wo[term_win].relativenumber = false
-        vim.wo[term_win].signcolumn = "no"
-        vim.wo[term_win].winfixwidth = true
-    end
-
-    -- 2. Focus the terminal window
-    vim.api.nvim_set_current_win(term_win)
-
-    -- 3. Send the command to the terminal job
-    local job_id = vim.b[term_buf].terminal_job_id
-    if job_id then
-        -- Send Ctrl+U (byte 21) to clear the current prompt line just in case, then the command and Enter
-        vim.api.nvim_chan_send(job_id, string.char(21) .. cmd .. "\n")
-    end
-
-    -- 4. Start insert mode so you can see the output and interact
-    vim.cmd("startinsert")
+        if client:supports_method("textDocument/completion") then
+            vim.lsp.completion.enable(true, client.id, ev.buf, { autotrigger = false })
+        end
+    end,
+})
+for _, key in ipairs({ "<C-Space>", "<C-@>" }) do
+    map("i", key, vim.lsp.completion.get, { desc = "LSP completion" })
 end
+vim.lsp.enable({ "lua_ls", "ruff", "pyright", "clangd", "ltex_plus", "rust_analyzer" })
+vim.diagnostic.config({ virtual_text = false, virtual_lines = false,
+    signs = true, underline = true, update_in_insert = false, severity_sort = true })
+map("n", "<leader>dd", vim.diagnostic.open_float, { desc = "Show diagnostic" })
+map("n", "<leader>q", vim.diagnostic.setloclist, { desc = "Diagnostics list" })
 
--- build / run if f5 is pressed depending on filetype
--- python: Run current file
--- c/c++: Compile project (project_root/build/Makefile)
-vim.keymap.set("n", "<F5>", function()
-    vim.cmd("silent! write")
-    local ft = vim.bo.filetype
-    local file = vim.fn.expand("%")
-    local root = get_project_root()
-
-    if ft == "python" then
-        require("notify")("Running python script: " .. file, "info", { title = "F5: Run" })
-        run_command_in_term("python " .. file)
-
-    elseif ft =="c" or ft == "cpp" then
-        require("notify")("Compiling with Make...", "info", { title = "F5: Build" })
-        run_command_in_term("make -j8 " .. root .. "/build")
-
-    else
-        require("notify")("F5 is not configured for filetype: " .. ft, "warn", { title = "Unconfigured" })
-    end
-end, { desc = "Run script or Compile" })
-
--- execute local_run.sh in project root
-vim.keymap.set("n", "<F6>", function()
-    vim.cmd("silent! write")
-
-    local root = get_project_root()
-    local script_path = root .. "/local_run.sh"
-
-    if vim.fn.filereadable(script_path) == 1 then
-        require("notify")("Executing local_run.sh...", "info", { title = "F6: Local Run" })
-        run_command_in_term("bash " .. script_path)
-    else
-        require("notify")("No 'local_run.sh' found in: " .. root, "error", { title = "File not found" })
-    end
-end, { desc = "Execute local_run.sh in project root" })
-
--- Auto format rust on save
-vim.api.nvim_create_autocmd("BufWritePre", {
-  pattern = "*.rs",
-  callback = function()
-    vim.lsp.buf.format({ async = false })
-  end,
-})
-
--- Start treesitter
-vim.api.nvim_create_autocmd("FileType", {
-    pattern = { "cpp", "c", "lua", "markdown", "rst", "rust", "bib" },
-    callback = function(args)
-        vim.treesitter.start(args.buf)
+-- Filetype settings
+on("FileType", { callback = function()
+    vim.opt_local.formatoptions:remove({ "c", "r", "o" })
+end })
+on("FileType", {
+    pattern = { "c", "cpp", "lua", "python", "rust", "markdown", "rst", "bib" },
+    callback = function(ev)
+        if pcall(vim.treesitter.start, ev.buf) and vim.bo[ev.buf].filetype == "python" then
+            vim.bo[ev.buf].syntax = "python"
+        end
     end,
 })
+on("FileType", { pattern = "python", callback = function() vim.opt_local.colorcolumn = "81" end })
+on("FileType", { pattern = { "c", "cpp", "rust" }, callback = function() vim.opt_local.colorcolumn = "101" end })
+on("FileType", { pattern = { "markdown", "tex", "gitcommit", "rst" },
+    callback = function() vim.opt_local.spell = true end })
+on("TextYankPost", { callback = function() vim.hl.on_yank() end })
 
-vim.api.nvim_create_autocmd("FileType", {
-    pattern = "python",
-    callback = function(args)
-        vim.treesitter.start(args.buf)
+-- Prose: native spelling and LTeX language selection.
+map("n", "<leader>dt", function()
+    vim.opt_local.spelllang = vim.opt_local.spelllang:get()[1] == "en" and "de" or "en"
+    vim.notify("Spellcheck: " .. table.concat(vim.opt_local.spelllang:get(), ", "))
+end, { desc = "Toggle spelling language" })
+map("n", "<leader>dl", function()
+    local clients = vim.lsp.get_clients({ name = "ltex_plus", bufnr = 0 })
+    if #clients == 0 then return vim.notify("No active LTeX client", vim.log.levels.WARN) end
+    vim.ui.select({ "en-US", "de-DE" }, { prompt = "LTeX language:" }, function(lang)
+        if not lang then return end
+        for _, client in ipairs(clients) do
+            client.config.settings = vim.tbl_deep_extend("force", client.config.settings or {}, { ltex = { language = lang } })
+            client:notify("workspace/didChangeConfiguration", { settings = client.config.settings })
+        end
+    end)
+end, { desc = "LTeX language" })
 
-        -- Needed by Neovim's runtime/indent/python.vim to recognize
-        -- strings and comments correctly.
-        vim.bo[args.buf].syntax = "python"
-    end,
-})
-
-
--- Format BibTeX on save
-local group = vim.api.nvim_create_augroup("Bibfmt", { clear = true })
-
-vim.api.nvim_create_autocmd("BufWritePre", {
-  group = group,
-  pattern = "*.bib",
-
-  callback = function(args)
-    local bufnr = args.buf
-    local input = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-
-    local output = vim.fn.systemlist(
-      { "bibfmt", "/dev/stdin" },
-      input
-    )
-
+-- Format only with the intended server, and only in configured C/Python projects.
+local clang = { name = "clangd", markers = { ".clang-format", "_clang-format" } }
+local formatters = { c = clang, cpp = clang, rust = { name = "rust_analyzer" },
+    python = { name = "ruff", markers = { "ruff.toml", ".ruff.toml" } } }
+local function has_format_config(buf, config)
+    if not config.markers or vim.fs.root(buf, config.markers) then return true end
+    if config.name ~= "ruff" then return false end
+    local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
+    for _, path in ipairs(vim.fs.find("pyproject.toml", { path = dir, upward = true, limit = math.huge })) do
+        for _, line in ipairs(vim.fn.readfile(path)) do
+            if line:match("^%s*%[%s*tool%.ruff%s*%]") or line:match("^%s*%[%s*tool%.ruff%.") then return true end
+        end
+    end
+    return false
+end
+on("BufWritePre", { callback = function(ev)
+    local config = formatters[vim.bo[ev.buf].filetype]
+    if not config or not has_format_config(ev.buf, config) then return end
+    for _, client in ipairs(vim.lsp.get_clients({ bufnr = ev.buf, name = config.name })) do
+        if client:supports_method("textDocument/formatting") then
+            vim.lsp.buf.format({ bufnr = ev.buf, id = client.id, timeout_ms = 2000 })
+            return
+        end
+    end
+end })
+on("BufWritePre", { pattern = "*.bib", callback = function(ev)
+    if vim.fn.executable("bibfmt") == 0 then return end
+    local input = vim.api.nvim_buf_get_lines(ev.buf, 0, -1, false)
+    local output = vim.fn.systemlist({ "bibfmt", "/dev/stdin" }, input)
     if vim.v.shell_error ~= 0 then
-      vim.notify(
-        "bibfmt ist fehlgeschlagen:\n"
-          .. table.concat(output, "\n"),
-        vim.log.levels.ERROR
-      )
-      return
+        return vim.notify(table.concat(output, "\n"), vim.log.levels.ERROR)
     end
-
     if not vim.deep_equal(input, output) then
-      local view = vim.fn.winsaveview()
-
-      vim.api.nvim_buf_set_lines(
-        bufnr,
-        0,
-        -1,
-        false,
-        output
-      )
-
-      vim.fn.winrestview(view)
+        local view = vim.fn.winsaveview()
+        vim.api.nvim_buf_set_lines(ev.buf, 0, -1, false, output)
+        vim.fn.winrestview(view)
     end
-  end,
-})
+end })
 
-if vim.env.SSH_TTY then
-  vim.g.clipboard = "osc52"
-  vim.opt.clipboard = "unnamedplus"
+-- Native tabs, always visible. Keep buffers accessible via Telescope.
+map("n", "<S-l>", "<cmd>tabnext<cr>", { desc = "Next tab" })
+map("n", "<S-h>", "<cmd>tabprevious<cr>", { desc = "Previous tab" })
+map("n", "<leader>bn", "<cmd>tabnew<cr>", { desc = "New tab" })
+map("n", "<leader>bc", "<cmd>tabclose<cr>", { desc = "Close tab" })
+map("n", "<leader>bo", "<cmd>tabonly<cr>", { desc = "Close other tabs" })
+map("n", "<leader>bd", "<cmd>bdelete<cr>", { desc = "Delete buffer" })
+
+-- Persistent interactive terminal, one per editor instance.
+local term_buf
+local function open_term()
+    if term_buf and vim.api.nvim_buf_is_valid(term_buf) then
+        local win = vim.fn.bufwinid(term_buf)
+        if win ~= -1 then vim.api.nvim_set_current_win(win); return end
+        vim.cmd("botright 55vsplit")
+        vim.api.nvim_win_set_buf(0, term_buf)
+    else
+        vim.cmd("botright 55vnew")
+        vim.cmd.terminal()
+        term_buf = vim.api.nvim_get_current_buf()
+        vim.bo.buflisted = false
+        vim.bo.bufhidden = "hide"
+    end
+    vim.wo.number = false
+    vim.wo.relativenumber = false
+    vim.wo.signcolumn = "no"
+    vim.wo.winfixwidth = true
+end
+local function toggle_term()
+    local win = term_buf and vim.fn.bufwinid(term_buf) or -1
+    if win ~= -1 and #vim.api.nvim_tabpage_list_wins(0) > 1 then
+        vim.api.nvim_win_close(win, false)
+    else
+        open_term()
+        vim.cmd.startinsert()
+    end
+end
+on("TermClose", { callback = function(ev)
+    if ev.buf ~= term_buf then return end
+    term_buf = nil
+    vim.schedule(function()
+        if vim.api.nvim_buf_is_valid(ev.buf) then vim.api.nvim_buf_delete(ev.buf, { force = true }) end
+    end)
+end })
+map("n", "<leader>t", toggle_term, { desc = "Toggle terminal" })
+map("t", "<C-t>", toggle_term, { desc = "Toggle terminal" })
+map("t", "<Esc>", [[<C-\><C-n>]])
+for _, dir in ipairs({ "h", "j", "k", "l" }) do
+    map("n", "<C-" .. dir .. ">", "<C-w>" .. dir)
+    map("t", "<C-" .. dir .. ">", [[<C-\><C-n><C-w>]] .. dir)
 end
 
--- start lualine
-require('lualine').setup()
+-- Run/build in a separate job terminal so commands cannot be sent to a busy shell.
+local function run_job(argv, cwd)
+    vim.cmd("botright 55vnew")
+    vim.bo.buflisted = false
+    vim.wo.number = false
+    vim.wo.relativenumber = false
+    vim.wo.signcolumn = "no"
+    vim.fn.jobstart(argv, { term = true, cwd = cwd })
+    vim.cmd.startinsert()
+end
+map("n", "<F5>", function()
+    local ft, file = vim.bo.filetype, vim.api.nvim_buf_get_name(0)
+    local root = vim.fs.root(0, { "meson.build", "CMakeLists.txt", "pyproject.toml", "Makefile" }) or project_root()
+    local argv
+    if ft == "python" then
+        argv = { "python", file }
+    elseif ft == "c" or ft == "cpp" then
+        if vim.uv.fs_stat(root .. "/build/meson-info") then
+            argv = { "meson", "compile", "-C", "build" }
+        elseif vim.uv.fs_stat(root .. "/build/CMakeCache.txt") then
+            argv = { "cmake", "--build", "build", "--parallel", "8" }
+        else
+            argv = { "make", "-j8", "-C", "build" }
+        end
+    else
+        return vim.notify("F5 not configured for " .. ft, vim.log.levels.WARN)
+    end
+    vim.cmd.write()
+    run_job(argv, root)
+end, { desc = "Run or build" })
+map("n", "<F6>", function()
+    local root = vim.fs.root(0, "local_run.sh") or project_root()
+    if vim.fn.filereadable(root .. "/local_run.sh") ~= 1 then
+        return vim.notify("No local_run.sh found", vim.log.levels.WARN)
+    end
+    vim.cmd.write()
+    run_job({ "bash", "local_run.sh" }, root)
+end, { desc = "Run local_run.sh" })
