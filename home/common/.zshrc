@@ -5,6 +5,10 @@ autoload -U promptinit && promptinit && prompt pure
 # Prevents Pure from checking whether the current Git remote has been updated
 PURE_GIT_PULL=0
 
+# Enable vim mode
+bindkey -v
+export KEYTIMEOUT=1
+
 # Change promt success color to green
 zstyle :prompt:pure:prompt:success color green
 
