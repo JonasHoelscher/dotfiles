@@ -115,13 +115,12 @@ require("lazy").setup({
         keys = {
             { "<leader>sf", files("find_files"), desc = "Project files" },
             { "<leader>sg", files("live_grep"), desc = "Project content" },
-            { "<leader><leader>", files("find_files"), desc = "Project files" },
             { "<leader>ss", "<cmd>Telescope lsp_document_symbols<cr>", desc = "Symbols" },
             { "<leader>sS", "<cmd>Telescope lsp_dynamic_workspace_symbols<cr>", desc = "Workspace symbols" },
             { "<leader>sk", "<cmd>Telescope keymaps<cr>", desc = "Keymaps" },
             { "<leader>sc", "<cmd>Telescope commands<cr>", desc = "Commands" },
             { "<leader>sh", "<cmd>Telescope help_tags<cr>", desc = "Help" },
-            { "<leader>/", "<cmd>Telescope current_buffer_fuzzy_find<cr>", desc = "Search buffer" },
+            { "<leader><leader>", "<cmd>Telescope current_buffer_fuzzy_find<cr>", desc = "Search buffer" },
             { "<leader>sr", files("oldfiles"), desc = "Recent files" },
             { "<leader>sG", files("git_files"), desc = "Git files" },
             { "<leader>sb", "<cmd>Telescope buffers<cr>", desc = "Buffers" },
@@ -162,6 +161,7 @@ require("lazy").setup({
                 { "<leader>d", group = "Document / diagnostics" },
                 { "<leader>b", group = "Tabs / buffers" },
                 { "<leader>l", group = "LaTeX" },
+                { "grn", group = "Refactoring" },
             },
         },
         keys = {
