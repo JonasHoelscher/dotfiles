@@ -43,13 +43,15 @@ local function project_root()
 end
 
 -- File pickers open in tabs; symbol and command pickers keep their normal behavior.
+-- Project file pickers
 local function files(picker)
     return function()
         local actions = require("telescope.actions")
+
         require("telescope.builtin")[picker]({
             cwd = project_root(),
-            attach_mappings = function()
-                actions.select_default:replace(actions.select_tab_drop)
+            attach_mappings = function(_, map)
+                map({ "i", "n" }, "<S-CR>", actions.select_tab)
                 return true
             end,
         })
@@ -195,7 +197,12 @@ require("lazy").setup({
             },
             window = {
                 position = "float",
-                mappings = { ["<cr>"] = "open_tab_drop", ["o"] = "open", ["t"] = "open_tabnew" },
+                mappings = {
+                    ["<cr>"] = "open",
+                    ["<S-CR>"] = "open_tabnew",
+                    ["<C-t>"] = "open_tabnew",
+                    ["t"] = "open_tabnew",
+                },
             },
             filesystem = {
                 bind_to_cwd = false,
@@ -328,3 +335,5 @@ map("n", "<leader>bn", "<cmd>tabnew<cr>", { desc = "New tab" })
 map("n", "<leader>bc", "<cmd>tabclose<cr>", { desc = "Close tab" })
 map("n", "<leader>bo", "<cmd>tabonly<cr>", { desc = "Close other tabs" })
 map("n", "<leader>bd", "<cmd>bdelete<cr>", { desc = "Delete buffer" })
+map("n", "<S-Right>", "<cmd>tabnext<cr>", { desc = "Next tab" })
+map("n", "<S-Left>", "<cmd>tabprevious<cr>", { desc = "Previous tab" })
