@@ -248,7 +248,7 @@ on("LspAttach", {
 for _, key in ipairs({ "<C-Space>", "<C-@>" }) do
     map("i", key, vim.lsp.completion.get, { desc = "LSP completion" })
 end
-vim.lsp.enable({ "lua_ls", "ruff", "pyright", "clangd", "ltex_plus", "rust_analyzer" })
+vim.lsp.enable({ "lua_ls", "clangd", "ltex_plus", "rust_analyzer", "ty" })
 vim.diagnostic.config({ virtual_text = false, virtual_lines = false,
     signs = true, underline = true, update_in_insert = false, severity_sort = true })
 map("n", "<leader>dd", vim.diagnostic.open_float, { desc = "Show diagnostic" })
