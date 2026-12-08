@@ -240,6 +240,10 @@ on("LspAttach", {
         if client:supports_method("textDocument/definition") then
             map("n", "gd", vim.lsp.buf.definition, { buffer = ev.buf, desc = "Definition" })
         end
+        if client:supports_method("textDocument/codeAction", ev.buf) then
+            map({ "n", "x" }, "<leader>ca", vim.lsp.buf.code_action,
+                { buffer = ev.buf, desc = "LSP code actions" })
+        end
         if client:supports_method("textDocument/completion") then
             vim.lsp.completion.enable(true, client.id, ev.buf, { autotrigger = false })
         end
