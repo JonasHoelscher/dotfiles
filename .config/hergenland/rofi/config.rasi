@@ -1,6 +1,6 @@
 configuration{
     modi: ["drun", "window", "run"];
-    font: "FiraMono Nerd Font 12";
+    font: "monospace 12";
     icon-theme: "Papirus-Dark";
     show-icons: true;
     terminal: "foot";
@@ -27,3 +27,4 @@ configuration{
     kb-move-char-forward: "Control+f";
     kb-mode-complete: "Control+o";
 }
+@theme "/usr/share/rofi/themes/glue_pro_blue.rasi"

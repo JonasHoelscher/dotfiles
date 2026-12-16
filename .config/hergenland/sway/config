@@ -13,8 +13,8 @@ set $up k
 set $right l
 set $term foot
 set $browser chromium
-set $filebrowser nemo
-set $menu rofi -show drun -monitor 1 -theme Monokai
+set $filebrowser thunar
+set $menu rofi -show drun -monitor 1
 
 #
 # Includes
@@ -44,7 +44,7 @@ bindswitch --reload --locked lid:off output $laptop enable
 exec_always ~/.config/sway/laptop_lid.sh
 
 # LG monitor (desk)
-output HDMI-A-1 resolution 1920x1080 pos 0 0
+output HDMI-A-1 resolution 1920x1200 pos 0 0 transform 270
 
 # HP monitor (desk)
 output DP-10 resolution 2560x1440@60Hz pos 1680 0
@@ -87,6 +87,11 @@ input "13364:53296:Keychron__Keychron_Link__Keyboard" {
 input "13364:2356:Keychron_Keychron_V3_Max" {
     xkb_layout eu
     xkb_options caps:ctrl_modifier
+}
+
+input "21972:1636:MTKB_W-SOFLE" {
+    xkb_layout eu
+    xkb_options ctrl:nocaps
 }
 
 #
@@ -151,7 +156,7 @@ input "13364:2356:Keychron_Keychron_V3_Max" {
 #
 # Workspaces:
 #
-    set $ws1 1: firefox
+    set $ws1 1: browser
     set $ws2 2: terminal
     set $ws3 3: obsidian
     set $ws4 4: element
